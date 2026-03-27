@@ -1,18 +1,30 @@
-'use strict';
-const { getFullPopulateObject } = require('./helpers')
+"use strict";
+const { getFullPopulateObject } = require("./helpers");
 
 module.exports = ({ strapi }) => {
-  // Subscribe to the lifecycles that we are intrested in.
-  strapi.db.lifecycles.subscribe((event) => {
-    if (event.action === 'beforeFindMany' || event.action === 'beforeFindOne') {
-      const populate = event.params?.populate;
-      const defaultDepth = strapi.plugin('strapi-plugin-populate-deep')?.config('defaultDepth') || 5
+  const defaultDepth =
+    strapi.plugin("strapi-v5-plugin-populate-deep")?.config("defaultDepth") ||
+    5;
 
-      if (populate && populate[0] === 'deep') {
-        const depth = populate[1] ?? defaultDepth
-        const modelObject = getFullPopulateObject(event.model.uid, depth, []);
-        event.params.populate = modelObject.populate
-      }
+  strapi.db.lifecycles.subscribe((event) => {
+    const { action, model, params } = event;
+
+    if (!["beforeFindMany", "beforeFindOne"].includes(action)) return;
+    if (!model.uid.startsWith("api::")) return;
+
+    const ctx = strapi.requestContext.get();
+    if (!ctx?.request?.url?.startsWith("/api/")) return;
+
+    const pLevel = params?.pLevel ?? ctx.query?.pLevel;
+    if (pLevel === undefined) return;
+
+    const pIgnore = params?.pIgnore ?? ctx.query?.pIgnore ?? [];
+    const ignore = typeof pIgnore === 'string' ? pIgnore.split(',').map(s => s.trim()) : Array.isArray(pIgnore) ? pIgnore : [pIgnore];
+
+    const depth = pLevel ? parseInt(pLevel, 10) : defaultDepth;
+    const populateObj = getFullPopulateObject(model.uid, depth, ignore);
+    if (populateObj && populateObj !== true) {
+      params.populate = populateObj.populate;
     }
   });
 };
